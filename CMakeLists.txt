@@ -58,6 +58,12 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(antlr4_runtime)
 
+# ANTLR 4.13.2's ProfilingATNSimulator.cpp uses std::chrono without including <chrono>; GCC/Clang get it transitively,
+# current MSVC does not ("'high_resolution_clock': is not a class or namespace name").
+if(MSVC)
+    target_compile_options(antlr4_static PRIVATE /FIchrono)
+endif()
+
 #######################################################################################################################
 # ANTLR tool
 #

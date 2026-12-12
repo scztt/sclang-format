@@ -48,8 +48,10 @@ jobs:
     - name: Configure
       run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
+    # An explicit job count: a bare --parallel is an unbounded `make -j` with the Makefile generator, which starts
+    # every ANTLR runtime compile at once and swaps the 7 GB macOS runner to a standstill.
     - name: Build
-      run: cmake --build build --config Release --parallel
+      run: cmake --build build --config Release --parallel 4
 
     - name: Smoke test
       shell: bash
