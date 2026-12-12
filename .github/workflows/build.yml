@@ -7,23 +7,29 @@ on:
     branches: [ master, main ]
   release:
     types: [created]
+  workflow_dispatch:
 
 jobs:
   build:
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    
+
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             name: Linux
             artifact: sclang-format-linux
+            binary: build/src/sclang-format
           - os: windows-latest
             name: Windows
             artifact: sclang-format-windows.exe
+            binary: build/src/Release/sclang-format.exe
           - os: macos-latest
             name: macOS
             artifact: sclang-format-macos
+            binary: build/src/sclang-format
 
     steps:
     - name: Checkout code
@@ -31,104 +37,31 @@ jobs:
       with:
         submodules: recursive
 
-    - name: Apply ANTLR4 patch to disable tests
+    # The ANTLR tool (a jar, downloaded by CMake at configure time) needs Java 11+.
+    - name: Set up Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    # CMake fetches and builds the ANTLR C++ runtime itself (see CMakeLists.txt); nothing else to install.
+    - name: Configure
+      run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+    - name: Build
+      run: cmake --build build --config Release --parallel
+
+    - name: Smoke test
       shell: bash
       run: |
-        cd external/sparkler/cmake
-        patch -p4 < ../../../disable-antlr-tests.patch || true
+        printf 'Foo {\nvar <a;\n*new { ^super.new.init }\ninit { a = 1 }\nbar { |x|\n^x * 2\n}\n}\n' > in.sc
+        printf 'Foo {\n    var <a;\n    *new { ^super.new.init }\n    init { a = 1 }\n    bar { |x|\n        ^x * 2\n    }\n}\n' > expected.sc
+        "${{ matrix.binary }}" < in.sc | tr -d '\000' | sed 's/[[:space:]]*$//' | sed '/^$/d' > out.sc
+        diff -u expected.sc out.sc
 
-    - name: Cache ANTLR4 Runtime
-      uses: actions/cache@v4
-      with:
-        path: |
-          build/external/sparkler/antlr4_runtime
-          build/_deps
-        key: antlr4-${{ runner.os }}-cmake-3.10.3-${{ hashFiles('external/sparkler/CMakeLists.txt') }}
-        restore-keys: |
-          antlr4-${{ runner.os }}-
-
-    - name: Setup CMake
-      uses: jwlawson/actions-setup-cmake@v2
-      with:
-        cmake-version: '3.10.3'
-
-    - name: Set up build environment (Ubuntu)
-      if: matrix.os == 'ubuntu-latest'
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y build-essential
-
-    - name: Set up build environment (Windows)
-      if: matrix.os == 'windows-latest'
-      uses: msys2/setup-msys2@v2
-      with:
-        msystem: MINGW64
-        update: true
-        install: >-
-          git
-          mingw-w64-x86_64-gcc
-          mingw-w64-x86_64-cmake
-          mingw-w64-x86_64-make
-          mingw-w64-x86_64-ninja
-          mingw-w64-x86_64-antlr4-runtime-cpp
-
-    - name: Cache ANTLR4 JAR
-      uses: actions/cache@v4
-      with:
-        path: antlr/antlr-4.11.1-complete.jar
-        key: antlr4-jar-4.11.1
-
-    - name: Download ANTLR4
+    - name: Copy binary
       shell: bash
-      run: |
-        mkdir -p antlr
-        if [ ! -f antlr/antlr-4.11.1-complete.jar ]; then
-          curl -o antlr/antlr-4.11.1-complete.jar https://www.antlr.org/download/antlr-4.11.1-complete.jar
-        fi
-
-    - name: Set ANTLR path
-      shell: bash
-      run: |
-        echo "ANTLR_EXECUTABLE=$(pwd)/antlr/antlr-4.11.1-complete.jar" >> $GITHUB_ENV
-        java -version
-
-    - name: Configure CMake (Linux/macOS)
-      if: matrix.os != 'windows-latest'
-      run: |
-        cmake -B build . -DCMAKE_BUILD_TYPE=Release -DANTLR_EXECUTABLE="$(pwd)/antlr/antlr-4.11.1-complete.jar"
-
-    - name: Configure CMake (Windows)
-      if: matrix.os == 'windows-latest'
-      shell: msys2 {0}
-      run: |
-        cmake -B build . \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DANTLR_EXECUTABLE="$(pwd)/antlr/antlr-4.11.1-complete.jar" \
-          -DCMAKE_C_COMPILER=gcc \
-          -DCMAKE_CXX_COMPILER=g++ \
-          -DCMAKE_MAKE_PROGRAM=mingw32-make \
-          -G "MinGW Makefiles"
-
-    - name: Build (Linux/macOS)
-      if: matrix.os != 'windows-latest'
-      run: |
-        cmake --build build --config Release
-
-    - name: Build (Windows)
-      if: matrix.os == 'windows-latest'
-      shell: msys2 {0}
-      run: |
-        cmake --build build --config Release
-
-    - name: Copy binary (Linux/macOS)
-      if: matrix.os != 'windows-latest'
-      run: |
-        cp build/src/sclang-format ${{ matrix.artifact }}
-
-    - name: Copy binary (Windows)
-      if: matrix.os == 'windows-latest'
-      run: |
-        copy "build\src\Release\sclang-format.exe" "${{ matrix.artifact }}"
+      run: cp "${{ matrix.binary }}" "${{ matrix.artifact }}"
 
     - name: Upload binary
       uses: actions/upload-artifact@v4

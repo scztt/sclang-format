@@ -2,19 +2,21 @@
 #include "SCParser.h"
 #include "antlr4-runtime.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstring>
-#include <fcntl.h>
 #include <functional>
 #include <iostream>
-#include <memory>
-#include <ranges>
-#include <regex>
-#include <signal.h>
+#include <sstream>
 #include <string>
 #include <support/Declarations.h>
-#include <unistd.h>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 // trim from start (in place)
@@ -598,6 +600,12 @@ int main(int argc, const char* argv[])
             astPrinter = true;
         }
     }
+
+#ifdef _WIN32
+    // Text mode would turn every \n written into \r\n (and drop \r on input).
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
 
     unsigned int spinCount = 0;
     while (!std::cin.bad() && !std::cin.eof())
