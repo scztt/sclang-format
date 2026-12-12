@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstring>
 #include <fcntl.h>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <ranges>
@@ -303,8 +304,11 @@ std::string Format(std::string code, int indentSpaces, bool indentWithTabs)
                 // Starting a new scope counts as an expression for our purposes.
                 lineHasHadExpression = true;
 
+                // LOGIC: A code block is a ( whose enclosing scope is the document itself, or another code
+                // block. Nesting a block directly inside a block keeps the inner block's children unindented.
                 const auto isCodeBlock =
-                    (token->getType() == SCLexer::PAREN_OPEN && (checkStack() && scopeStack.back().type == DOCUMENT));
+                    (token->getType() == SCLexer::PAREN_OPEN &&
+                     (checkStack() && (scopeStack.back().type == DOCUMENT || scopeStack.back().type == CODEBLOCK)));
 
                 const auto isClassDefinition =
                     (token->getType() == SCLexer::CLASSNAME && (checkStack() && scopeStack.back().type == DOCUMENT));
@@ -471,6 +475,23 @@ std::string Format(std::string code, int indentSpaces, bool indentWithTabs)
                     startExpression();
                     break;
 
+                case SCLexer::ASTERISK:
+                    // LOGIC: A * directly in a class body is a class-method prefix (*new { ... }). Ignore it,
+                    // so the following NAME is seen as a method definition rather than the continuation of an
+                    // expression that nothing in a class body would ever close.
+                    if (stackQuery(
+                            [](auto& s) {
+                                return s.type == SCLexer::CURLY_OPEN;
+                            },
+                            [](auto& s) {
+                                return s.contextType == CLASS_DEFINITION;
+                            }))
+                    {
+                        break;
+                    }
+                    startExpression();
+                    break;
+
                 case SCLexer::NAME:
                     if (checkStack())
                     {
@@ -578,7 +599,7 @@ int main(int argc, const char* argv[])
         }
     }
 
-    uint spinCount = 0;
+    unsigned int spinCount = 0;
     while (!std::cin.bad() && !std::cin.eof())
     {
         std::string text;
