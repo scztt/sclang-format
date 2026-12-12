@@ -3,10 +3,11 @@ name: Build Cross-Platform Binaries
 on:
   push:
     branches: [ master, main ]
+    # A version tag builds everything and publishes a GitHub release with the binaries attached (the `release` job).
+    # A tag with a suffix (v0.2.0-rc1) is published as a pre-release.
+    tags: [ 'v*' ]
   pull_request:
     branches: [ master, main ]
-  release:
-    types: [created]
   workflow_dispatch:
 
 jobs:
@@ -17,18 +18,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Each artifact is named as its release asset: sclang-format-<platform>-<arch>, spelled as Node's
+        # process.platform / process.arch, so a client can compute the name. (macos-latest is Apple Silicon only.)
         include:
           - os: ubuntu-latest
             name: Linux
-            artifact: sclang-format-linux
+            artifact: sclang-format-linux-x64
             binary: build/src/sclang-format
           - os: windows-latest
             name: Windows
-            artifact: sclang-format-windows.exe
+            artifact: sclang-format-win32-x64.exe
             binary: build/src/Release/sclang-format.exe
           - os: macos-latest
             name: macOS
-            artifact: sclang-format-macos
+            artifact: sclang-format-darwin-arm64
             binary: build/src/sclang-format
 
     steps:
@@ -120,3 +123,35 @@ jobs:
         name: sclang-format-wasm
         path: build-wasm/src/sclang-format.js
         retention-days: 30
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build, wasm ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download binaries
+      uses: actions/download-artifact@v4
+      with:
+        path: dist
+        merge-multiple: true
+
+    # Re-running the workflow for a tag replaces the assets of its existing release instead of failing.
+    - name: Publish release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: ${{ github.ref_name }}
+      run: |
+        ls -l dist
+        if gh release view "$TAG" > /dev/null 2>&1; then
+          gh release upload "$TAG" dist/* --clobber
+        else
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag "${prerelease[@]}"
+        fi
