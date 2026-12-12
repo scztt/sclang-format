@@ -36,6 +36,14 @@ set(ANTLR4_VERSION 4.13.2)
 # (The ANTLR runtime does the same in its own directory when WITH_STATIC_CRT is ON.)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# WebAssembly (emcmake cmake ...): the ANTLR lexer recovers from unrecognised input by throwing and catching an
+# exception, which Emscripten aborts on unless exception support is compiled into everything, the runtime included.
+# Set before the runtime is added, so it applies there too.
+if(EMSCRIPTEN)
+    add_compile_options(-fwasm-exceptions)
+    add_link_options(-fwasm-exceptions)
+endif()
+
 #######################################################################################################################
 # ANTLR C++ runtime
 #

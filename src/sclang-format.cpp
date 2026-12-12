@@ -18,6 +18,10 @@
 #include <io.h>
 #endif
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/bind.h>
+#endif
+
 namespace {
 // trim from start (in place)
 static inline void ltrim(std::string& s)
@@ -566,6 +570,32 @@ std::string Format(std::string code, int indentSpaces, bool indentWithTabs)
 }
 } // namespace sprklr
 
+#ifdef __EMSCRIPTEN__
+
+// WebAssembly build: no main / stdin protocol. JS loads the module once and calls format() directly:
+//   const mod = await require('./sclang-format.js')();
+//   const formatted = mod.format(text, 4, false);
+std::string formatForJs(std::string code, int indentSpaces, bool indentWithTabs)
+{
+    // Same input handling as the stdin loop in main().
+    if (code.empty())
+    {
+        return code;
+    }
+    if (code.back() != '\n')
+    {
+        code += '\n';
+    }
+    return sprklr::Format(code, indentSpaces, indentWithTabs);
+}
+
+EMSCRIPTEN_BINDINGS(sclang_format)
+{
+    emscripten::function("format", &formatForJs);
+}
+
+#else
+
 int main(int argc, const char* argv[])
 {
     using namespace sprklr;
@@ -648,3 +678,5 @@ int main(int argc, const char* argv[])
 
     return 0;
 }
+
+#endif // __EMSCRIPTEN__

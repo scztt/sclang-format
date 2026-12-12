@@ -71,3 +71,52 @@ jobs:
         name: ${{ matrix.artifact }}
         path: ${{ matrix.artifact }}
         retention-days: 30
+
+  wasm:
+    name: WebAssembly
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    # The ANTLR tool runs on the host at build time.
+    - name: Set up Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - name: Set up Emscripten
+      uses: mymindstorm/setup-emsdk@v14
+
+    - name: Configure
+      run: emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release
+
+    - name: Build
+      run: cmake --build build-wasm --parallel 4
+
+    - name: Smoke test
+      shell: bash
+      run: |
+        printf 'Foo {\nvar <a;\n*new { ^super.new.init }\ninit { a = 1 }\nbar { |x|\n^x * 2\n}\n}\n' > in.sc
+        printf 'Foo {\n    var <a;\n    *new { ^super.new.init }\n    init { a = 1 }\n    bar { |x|\n        ^x * 2\n    }\n}\n' > expected.sc
+        node -e '
+          const fs = require("fs");
+          require("./build-wasm/src/sclang-format.js")().then((mod) => {
+            // Unrecognised input must not abort the module (the lexer throws and catches internally).
+            mod.format("a = 1 § \u0001 ;\n", 4, false);
+            process.stdout.write(mod.format(fs.readFileSync("in.sc", "utf8"), 4, false));
+          });
+        ' | sed 's/[[:space:]]*$//' | sed '/^$/d' > out.sc
+        diff -u expected.sc out.sc
+        ls -l build-wasm/src/sclang-format.js
+
+    - name: Upload module
+      uses: actions/upload-artifact@v4
+      with:
+        name: sclang-format-wasm
+        path: build-wasm/src/sclang-format.js
+        retention-days: 30
